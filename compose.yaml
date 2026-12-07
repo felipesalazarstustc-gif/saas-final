@@ -1,0 +1,28 @@
+services:
+  registry:
+    build: .
+    command: mlflow server --backend-store-uri sqlite:////store/mlflow.db --serve-artifacts --artifacts-destination /store/artifacts --host 0.0.0.0
+    volumes: [registry:/store]
+    ports: ['5000:5000']
+    healthcheck:
+      test: ['CMD','python','-c','import urllib.request; urllib.request.urlopen("http://localhost:5000/health")']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  train:
+    build: .
+    command: python train.py
+    environment: {MLFLOW_TRACKING_URI: 'http://registry:5000'}
+    depends_on:
+      registry: {condition: service_healthy}
+  app:
+    build: .
+    command: uvicorn app:app --host 0.0.0.0 --port 8000
+    environment: {MLFLOW_TRACKING_URI: 'http://registry:5000', DB: '/data/app.db'}
+    volumes: [data:/data]
+    ports: ['8000:8000']
+    depends_on:
+      train: {condition: service_completed_successfully}
+volumes:
+  registry:
+  data:
